@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acción en tiempo real</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--tx:#14171a;--mu:#6b7280;--up:#16a34a;--dn:#dc2626}
+  @media (prefers-color-scheme:dark){:root{--bg:#111315;--card:#1b1e21;--tx:#eef0f2;--mu:#9aa1a9;--up:#4ade80;--dn:#f87171}}
+  body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
+  main{max-width:820px;margin:0 auto;padding:20px 16px}
+  .card{background:var(--card);border-radius:14px;padding:20px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  form{display:flex;gap:8px;margin-bottom:16px}
+  input{flex:1;padding:9px 12px;border:1px solid var(--mu);border-radius:8px;background:var(--bg);color:var(--tx);font-size:1rem;text-transform:uppercase}
+  button{padding:9px 16px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:1rem;cursor:pointer}
+  #sym{font-size:1.1rem;color:var(--mu)}
+  #price{font-size:2.6rem;font-weight:700}
+  #chg{font-size:1.1rem;font-weight:600}
+  .up{color:var(--up)}.dn{color:var(--dn)}
+  .meta{display:flex;gap:20px;flex-wrap:wrap;color:var(--mu);font-size:.9rem;margin:8px 0 16px}
+  #status{color:var(--mu);font-size:.85rem;margin-top:10px}
+  canvas{max-height:340px}
+</style>
+</head>
+<body>
+<main>
+  <form id="f"><input id="q" value="AAPL" maxlength="10" aria-label="Símbolo"><button>Seguir</button></form>
+  <div class="card">
+    <div id="sym">—</div>
+    <div id="price">—</div>
+    <div id="chg">—</div>
+    <div class="meta"><span id="o"></span><span id="h"></span><span id="l"></span><span id="pc"></span></div>
+    <canvas id="c"></canvas>
+    <div id="status">Conectando…</div>
+  </div>
+</main>
+<script>
+const MAX = 120, EVERY = 5000;
+let symbol = 'AAPL', timer;
+const fmt = n => n.toLocaleString('es', {style:'currency', currency:'USD'});
+const chart = new Chart(document.getElementById('c'), {
+  type: 'line',
+  data: { labels: [], datasets: [{ data: [], borderColor: '#2563eb', borderWidth: 2, pointRadius: 0, tension: .25, fill: false }] },
+  options: { animation: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { maxTicksLimit: 6 } }, y: { ticks: { callback: v => '$' + v } } } }
+});
+const $ = id => document.getElementById(id);
+
+async function tick() {
+  try {
+    const r = await fetch('/api/quote?symbol=' + encodeURIComponent(symbol));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Error');
+    if (!d.c) throw new Error('Símbolo no encontrado');
+    $('sym').textContent = d.symbol;
+    $('price').textContent = fmt(d.c);
+    const up = d.d >= 0;
+    $('chg').className = up ? 'up' : 'dn';
+    $('chg').textContent = `${up ? '▲' : '▼'} ${fmt(Math.abs(d.d))} (${d.dp.toFixed(2)} %)`;
+    $('o').textContent = 'Apertura ' + fmt(d.o);
+    $('h').textContent = 'Máx ' + fmt(d.h);
+    $('l').textContent = 'Mín ' + fmt(d.l);
+    $('pc').textContent = 'Cierre previo ' + fmt(d.pc);
+    chart.data.datasets[0].borderColor = up ? '#16a34a' : '#dc2626';
+    chart.data.labels.push(new Date().toLocaleTimeString('es'));
+    chart.data.datasets[0].data.push(d.c);
+    if (chart.data.labels.length > MAX) { chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+    chart.update();
+    const age = Math.round((Date.now() / 1000 - d.t) / 60);
+    $('status').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es') +
+      (age > 15 ? ` · último precio del mercado hace ${age} min (mercado cerrado o datos retrasados)` : '');
+  } catch (e) { $('status').textContent = '⚠ ' + e.message; }
+}
+function start(s) {
+  symbol = s.trim().toUpperCase() || 'AAPL';
+  clearInterval(timer);
+  chart.data.labels = []; chart.data.datasets[0].data = [];
+  tick(); timer = setInterval(tick, EVERY);
+}
+$('f').onsubmit = e => { e.preventDefault(); start($('q').value); };
+start('AAPL');
+</script>
+</body>
+</html>
